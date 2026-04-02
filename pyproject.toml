@@ -1,0 +1,36 @@
+[project]
+name = "litspark"
+version = "0.1.0"
+description = "Evidence-first research agent for literature reading and idea generation."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "anthropic>=0.34.0",
+  "fastapi>=0.115.0",
+  "httpx>=0.27.0",
+  "pypdf>=5.0.0",
+  "pydantic>=2.8.0",
+  "rich>=13.9.0",
+  "uvicorn>=0.30.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3.0",
+]
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[project.scripts]
+litspark = "litspark.console.app:main"
