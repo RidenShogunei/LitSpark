@@ -6,6 +6,8 @@ import json
 import sqlite3
 from pathlib import Path
 
+from litspark.core.models import BackgroundJobStatus, CollectionSession
+
 
 DEFAULT_DB_PATH = Path(".litspark") / "litspark.db"
 
@@ -60,6 +62,27 @@ def init_db(db_path: str | None = None) -> Path:
                 support_json TEXT NOT NULL,
                 FOREIGN KEY(thread_id) REFERENCES bundles(thread_id)
             );
+
+            CREATE TABLE IF NOT EXISTS collection_sessions (
+                session_id TEXT PRIMARY KEY,
+                topic TEXT NOT NULL,
+                source TEXT NOT NULL,
+                rounds INTEGER NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                session_json TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS background_jobs (
+                job_id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                status TEXT NOT NULL,
+                progress REAL NOT NULL DEFAULT 0.0,
+                message TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                result_json TEXT NOT NULL DEFAULT '{}',
+                error_text TEXT NOT NULL DEFAULT ''
+            );
             """
         )
     return path
@@ -77,9 +100,9 @@ def save_bundle(bundle, db_path: str | None = None) -> Path:
             (
                 bundle.thread.thread_id,
                 bundle.thread.topic,
-                bundle.paper.paper_id,
-                bundle.paper.title,
-                bundle.paper.source_kind,
+                (bundle.paper.paper_id if bundle.paper else (bundle.papers[0].paper_id if bundle.papers else "")),
+                (bundle.paper.title if bundle.paper else (bundle.papers[0].title if bundle.papers else "")),
+                (bundle.paper.source_kind if bundle.paper else (bundle.papers[0].source_kind if bundle.papers else "text")),
                 json.dumps(bundle.model_dump(), ensure_ascii=False),
             ),
         )
@@ -147,3 +170,112 @@ def load_bundle(thread_id: str, db_path: str | None = None) -> dict | None:
     if row is None:
         return None
     return json.loads(row["bundle_json"])
+
+
+def save_collection_session(session: CollectionSession, db_path: str | None = None) -> Path:
+    path = init_db(db_path)
+    with connect(str(path)) as conn:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO collection_sessions (
+                session_id, topic, source, rounds, session_json
+            ) VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                session.session_id,
+                session.topic,
+                session.source,
+                session.rounds,
+                json.dumps(session.model_dump(), ensure_ascii=False),
+            ),
+        )
+        conn.commit()
+    return path
+
+
+def load_collection_session(session_id: str, db_path: str | None = None) -> dict | None:
+    path = init_db(db_path)
+    with connect(str(path)) as conn:
+        row = conn.execute(
+            "SELECT session_json FROM collection_sessions WHERE session_id = ?",
+            (session_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    return json.loads(row["session_json"])
+
+
+def list_collection_sessions(db_path: str | None = None) -> list[sqlite3.Row]:
+    path = init_db(db_path)
+    with connect(str(path)) as conn:
+        rows = conn.execute(
+            """
+            SELECT session_id, topic, source, rounds, created_at
+            FROM collection_sessions
+            ORDER BY created_at DESC
+            """
+        ).fetchall()
+    return list(rows)
+
+
+def save_job_status(job: BackgroundJobStatus, db_path: str | None = None) -> Path:
+    path = init_db(db_path)
+    with connect(str(path)) as conn:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO background_jobs (
+                job_id, kind, status, progress, message, created_at, updated_at, result_json, error_text
+            ) VALUES (?, ?, ?, ?, ?, COALESCE((SELECT created_at FROM background_jobs WHERE job_id = ?), CURRENT_TIMESTAMP), CURRENT_TIMESTAMP, ?, ?)
+            """,
+            (
+                job.job_id,
+                job.kind,
+                job.status,
+                job.progress,
+                job.message,
+                job.job_id,
+                json.dumps(job.result, ensure_ascii=False),
+                job.error,
+            ),
+        )
+        conn.commit()
+    return path
+
+
+def load_job_status(job_id: str, db_path: str | None = None) -> dict | None:
+    path = init_db(db_path)
+    with connect(str(path)) as conn:
+        row = conn.execute(
+            """
+            SELECT job_id, kind, status, progress, message, created_at, updated_at, result_json, error_text
+            FROM background_jobs
+            WHERE job_id = ?
+            """,
+            (job_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    return {
+        "job_id": row["job_id"],
+        "kind": row["kind"],
+        "status": row["status"],
+        "progress": row["progress"],
+        "message": row["message"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "result": json.loads(row["result_json"] or "{}"),
+        "error": row["error_text"] or "",
+    }
+
+
+def list_job_statuses(db_path: str | None = None) -> list[sqlite3.Row]:
+    path = init_db(db_path)
+    with connect(str(path)) as conn:
+        rows = conn.execute(
+            """
+            SELECT job_id, kind, status, progress, message, created_at, updated_at, error_text
+            FROM background_jobs
+            ORDER BY updated_at DESC
+            """
+        ).fetchall()
+    return list(rows)

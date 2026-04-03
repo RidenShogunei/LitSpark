@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -93,7 +93,52 @@ class ResearchThread(BaseModel):
 
 class ThreadBundle(BaseModel):
     paper: Paper
+    papers: list[Paper] = Field(default_factory=list)
     evidence_cards: list[EvidenceCard]
     ideas: list[Idea]
     thread: ResearchThread
     tournament: IdeaTournament | None = None
+    synthesis: "CrossPaperSynthesis | None" = None
+
+
+class CollectionSession(BaseModel):
+    session_id: str
+    topic: str
+    source: str = "all"
+    rounds: int = 1
+    query_plan: list[dict[str, Any]] = Field(default_factory=list)
+    candidates: list[dict[str, Any]] = Field(default_factory=list)
+    created_at: str | None = None
+
+
+class BackgroundJobStatus(BaseModel):
+    job_id: str
+    kind: str
+    status: Literal["queued", "running", "completed", "failed"] = "queued"
+    message: str = ""
+    progress: float = Field(default=0.0, ge=0.0, le=1.0)
+    result: dict[str, Any] = Field(default_factory=dict)
+    error: str = ""
+    created_at: str | None = None
+    updated_at: str | None = None
+
+
+class SynthesisPoint(BaseModel):
+    label: str
+    summary: str
+    evidence_ids: list[str] = Field(default_factory=list)
+    paper_titles: list[str] = Field(default_factory=list)
+
+
+class MethodComparisonRow(BaseModel):
+    paper_title: str
+    method_signal: str
+    result_signal: str
+    limitation_signal: str
+
+
+class CrossPaperSynthesis(BaseModel):
+    consensus: list[SynthesisPoint] = Field(default_factory=list)
+    conflicts: list[SynthesisPoint] = Field(default_factory=list)
+    open_questions: list[SynthesisPoint] = Field(default_factory=list)
+    method_table: list[MethodComparisonRow] = Field(default_factory=list)
